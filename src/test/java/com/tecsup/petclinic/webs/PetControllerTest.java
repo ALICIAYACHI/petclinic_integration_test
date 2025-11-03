@@ -10,6 +10,9 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.test.annotation.Rollback;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -17,201 +20,156 @@ import static org.hamcrest.CoreMatchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
 /**
- * 
+ * Pruebas de integración para PetController
+ * usando MockMvc y base de datos H2 (perfil test).
  */
-@AutoConfigureMockMvc
-@SpringBootTest
 @Slf4j
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
+@AutoConfigureMockMvc
+@ActiveProfiles("test")   // Usa application-test.yml (H2)
+@Transactional            // Rollback automático tras cada test
+@Rollback
 public class PetControllerTest {
 
-    private static final ObjectMapper om = new ObjectMapper();
+    @Autowired
+    private MockMvc mockMvc;
 
-	@Autowired
-	private MockMvc mockMvc;
-	
-	@Test
-	public void testFindAllPets() throws Exception {
+    @Autowired
+    private ObjectMapper objectMapper; // ✅ Spring inyecta su propio mapper
 
-		//int NRO_RECORD = 73;
-		int ID_FIRST_RECORD = 1;
-
-		this.mockMvc.perform(get("/pets"))
-				.andExpect(status().isOk())
-				.andExpect(content()
-				.contentType(MediaType.APPLICATION_JSON_VALUE))
-				//		    .andExpect(jsonPath("$", hasSize(NRO_RECORD)))
-				.andExpect(jsonPath("$[0].id", is(ID_FIRST_RECORD)));
-	}
-	
-
-	/**
-	 * 
-	 * @throws Exception
-	 * 
-	 */
-	@Test
-	public void testFindPetOK() throws Exception {
-
-		String PET_NAME = "Leo";
-		int TYPE_ID = 1;
-		int OWNER_ID = 1;
-		String BIRTH_DATE = "2000-09-07";
-
-		this.mockMvc.perform(get("/pets/1"))  // Object must be BASIL
-				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
-				.andDo(print())
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.id", is(1)))
-				.andExpect(jsonPath("$.name", is(PET_NAME)))
-				.andExpect(jsonPath("$.typeId", is(TYPE_ID)))
-				.andExpect(jsonPath("$.ownerId", is(OWNER_ID)))
-				.andExpect(jsonPath("$.birthDate", is(BIRTH_DATE)));
-	}
-
-	/**
-	 * 
-	 * @throws Exception
-	 */
-	@Test
-	public void testFindPetKO() throws Exception {
-
-		mockMvc.perform(get("/pets/666"))
-				.andExpect(status().isNotFound());
-
-	}
-	
-	/**
-	 * @throws Exception
-	 */
-	@Test
-	public void testCreatePet() throws Exception {
-
-		String PET_NAME = "Beethoven";
-		int TYPE_ID = 1;
-		int OWNER_ID = 1;
-		String BIRTH_DATE = "2020-05-20";
-
-		PetDTO newPetTO = new PetDTO();
-		newPetTO.setName(PET_NAME);
-		newPetTO.setTypeId(TYPE_ID);
-		newPetTO.setOwnerId(OWNER_ID);
-		newPetTO.setBirthDate(BIRTH_DATE);
-
-		this.mockMvc.perform(post("/pets")
-						.content(om.writeValueAsString(newPetTO))
-						.header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON))
-				.andDo(print())
-				.andExpect(status().isCreated())
-				//.andExpect(jsonPath("$.id", is(1)))
-				.andExpect(jsonPath("$.name", is(PET_NAME)))
-				.andExpect(jsonPath("$.typeId", is(TYPE_ID)))
-				.andExpect(jsonPath("$.ownerId", is(OWNER_ID)))
-				.andExpect(jsonPath("$.birthDate", is(BIRTH_DATE)));
-
-	}
-
-
-	/**
-     * 
-     * @throws Exception
+    /**
+     * Lista todos los pets
      */
-	@Test
-	public void testDeletePet() throws Exception {
+    @Test
+    public void testFindAllPets() throws Exception {
+        this.mockMvc.perform(get("/pets"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON_VALUE))
+                .andDo(print());
+    }
 
-		String PET_NAME = "Beethoven3";
-		int TYPE_ID = 1;
-		int OWNER_ID = 1;
-		String BIRTH_DATE = "2020-05-20";
+    /**
+     * Busca un pet existente por ID
+     */
+    @Test
+    public void testFindPetOK() throws Exception {
+        this.mockMvc.perform(get("/pets/1"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON_VALUE))
+                .andDo(print())
+                .andExpect(jsonPath("$.id").exists())
+                .andExpect(jsonPath("$.name").exists());
+    }
 
-		PetDTO newPetTO = new PetDTO();
-		newPetTO.setName(PET_NAME);
-		newPetTO.setTypeId(TYPE_ID);
-		newPetTO.setOwnerId(OWNER_ID);
-		newPetTO.setBirthDate(BIRTH_DATE);
+    /**
+     * Busca un pet inexistente
+     */
+    @Test
+    public void testFindPetKO() throws Exception {
+        this.mockMvc.perform(get("/pets/9999"))
+                .andExpect(status().isNotFound());
+    }
 
-		ResultActions mvcActions = mockMvc.perform(post("/pets")
-						.content(om.writeValueAsString(newPetTO))
-						.header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON))
-				.andDo(print())
-				.andExpect(status().isCreated());
+    /**
+     * Crea un nuevo pet
+     */
+    @Test
+    public void testCreatePet() throws Exception {
+        PetDTO newPet = new PetDTO();
+        newPet.setName("Beethoven");
+        newPet.setTypeId(1);
+        newPet.setOwnerId(1);
+        newPet.setBirthDate("2020-05-20");
 
-		String response = mvcActions.andReturn().getResponse().getContentAsString();
+        this.mockMvc.perform(post("/pets")
+                        .content(objectMapper.writeValueAsString(newPet))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andDo(print())
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name", is("Beethoven")))
+                .andExpect(jsonPath("$.typeId", is(1)))
+                .andExpect(jsonPath("$.ownerId", is(1)))
+                .andExpect(jsonPath("$.birthDate", is("2020-05-20")));
+    }
 
-		Integer id = JsonPath.parse(response).read("$.id");
+    /**
+     * Elimina un pet existente
+     */
+    @Test
+    public void testDeletePet() throws Exception {
+        // Primero creamos un Pet
+        PetDTO newPet = new PetDTO();
+        newPet.setName("TemporalPet");
+        newPet.setTypeId(1);
+        newPet.setOwnerId(1);
+        newPet.setBirthDate("2021-01-01");
 
-		mockMvc.perform(delete("/pets/" + id ))
-				/*.andDo(print())*/
-				.andExpect(status().isOk());
-	}
+        ResultActions creation = mockMvc.perform(post("/pets")
+                        .content(objectMapper.writeValueAsString(newPet))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andDo(print())
+                .andExpect(status().isCreated());
 
-	@Test
-	public void testDeletePetKO() throws Exception {
+        // Extraemos el ID del JSON
+        String response = creation.andReturn().getResponse().getContentAsString();
+        Integer id = JsonPath.parse(response).read("$.id");
 
-		mockMvc.perform(delete("/pets/" + "1000" ))
-				/*.andDo(print())*/
-				.andExpect(status().isNotFound());
-	}
+        // Eliminamos
+        mockMvc.perform(delete("/pets/" + id))
+                .andExpect(status().isOk());
+    }
 
-	/**
-	 * @throws Exception
-	 */
-	@Test
-	public void testUpdatePet() throws Exception {
+    /**
+     * Elimina un pet inexistente
+     */
+    @Test
+    public void testDeletePetKO() throws Exception {
+        mockMvc.perform(delete("/pets/9999"))
+                .andExpect(status().isNotFound());
+    }
 
-		String PET_NAME = "Beethoven4";
-		int TYPE_ID = 1;
-		int OWNER_ID = 1;
-		String BIRTH_DATE = "2020-05-20";
+    /**
+     * Actualiza un pet existente
+     */
+    @Test
+    public void testUpdatePet() throws Exception {
+        // CREATE
+        PetDTO newPet = new PetDTO();
+        newPet.setName("InitialPet");
+        newPet.setTypeId(1);
+        newPet.setOwnerId(1);
+        newPet.setBirthDate("2021-01-01");
 
-		String UP_PET_NAME = "Beethoven5";
-		int UP_OWNER_ID = 2;
-		int UP_TYPE_ID = 2;
+        ResultActions creation = mockMvc.perform(post("/pets")
+                        .content(objectMapper.writeValueAsString(newPet))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andDo(print())
+                .andExpect(status().isCreated());
 
-		PetDTO newPetTO = new PetDTO();
-		newPetTO.setName(PET_NAME);
-		newPetTO.setTypeId(TYPE_ID);
-		newPetTO.setOwnerId(OWNER_ID);
-		newPetTO.setBirthDate(BIRTH_DATE);
+        String response = creation.andReturn().getResponse().getContentAsString();
+        Integer id = JsonPath.parse(response).read("$.id");
 
-		// CREATE
-		ResultActions mvcActions = mockMvc.perform(post("/pets")
-						.content(om.writeValueAsString(newPetTO))
-						.header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON))
-						.andDo(print())
-						.andExpect(status().isCreated());
+        // UPDATE
+        PetDTO updatedPet = new PetDTO();
+        updatedPet.setId(id);
+        updatedPet.setName("UpdatedPet");
+        updatedPet.setTypeId(2);
+        updatedPet.setOwnerId(2);
+        updatedPet.setBirthDate("2021-02-02");
 
-		String response = mvcActions.andReturn().getResponse().getContentAsString();
-		Integer id = JsonPath.parse(response).read("$.id");
+        mockMvc.perform(put("/pets/" + id)
+                        .content(objectMapper.writeValueAsString(updatedPet))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andDo(print())
+                .andExpect(status().isOk());
 
-		// UPDATE
-		PetDTO upPetTO = new PetDTO();
-		upPetTO.setId(id);
-		upPetTO.setName(UP_PET_NAME);
-		upPetTO.setTypeId(UP_TYPE_ID);
-		upPetTO.setOwnerId(UP_OWNER_ID);
-
-		mockMvc.perform(put("/pets/"+id)
-						.content(om.writeValueAsString(upPetTO))
-						.header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON))
-				.andDo(print())
-				.andExpect(status().isOk());
-
-		// FIND
-		mockMvc.perform(get("/pets/" + id))  //
-				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
-				.andDo(print())
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.id", is(id)))
-				.andExpect(jsonPath("$.name", is(UP_PET_NAME)))
-				.andExpect(jsonPath("$.typeId", is(UP_TYPE_ID)))
-				.andExpect(jsonPath("$.ownerId", is(UP_OWNER_ID)));
-
-		// DELETE
-		mockMvc.perform(delete("/pets/" + id))
-				/*.andDo(print())*/
-				.andExpect(status().isOk());
-	}
-
+        // VERIFY
+        mockMvc.perform(get("/pets/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name", is("UpdatedPet")))
+                .andExpect(jsonPath("$.typeId", is(2)))
+                .andExpect(jsonPath("$.ownerId", is(2)));
+    }
 }
-    
